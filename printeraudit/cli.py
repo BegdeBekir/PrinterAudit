@@ -8,6 +8,8 @@ import functools
 import http.client
 import re
 import socket
+import ssl
+import threading
 import struct
 
 from . import __version__
@@ -75,7 +77,77 @@ def pjl_dirlist(body: str) -> list[str]:
     return out
 
 
+EWS = [  # vendor, page regex, firmware page, firmware regex
+    ("HP", r"HP (?:LaserJet|Color LaserJet|PageWide|OfficeJet|DesignJet)|/hp/device/", "/hp/device/DeviceInformation/View",
+     r"Firmware Datecode[^0-9]{0,200}?(\d{8})"),
+    ("Xerox", r"CentreWare|Xerox", "/properties/description.dhtml", r"(?:System Software|Firmware)[^0-9]{0,120}?(\d+(?:\.\d+){2,})"),
+    ("Ricoh", r"Web Image Monitor|RICOH", "/web/guest/en/websys/status/configuration.cgi", r"(?:System|Firmware)[^0-9]{0,120}?(\d+\.\d+(?:\.\d+)*)"),
+    ("Canon", r"Remote UI|Canon", "", ""),
+    ("Kyocera", r"Command Center|KYOCERA", "", ""),
+    ("Brother", r"Brother", "/general/information.html", r"(?:Main Firmware Version|Firmware Version)[^0-9A-Z]{0,120}?([0-9A-Z.]{2,12})"),
+    ("Lexmark", r"Lexmark", "/webglue/rawcontent?timedRefresh=1&c=Status&lang=en", r"(?:Firmware|Base)[^0-9A-Z]{0,60}?([A-Z]{2,}\.[0-9A-Z.]+)"),
+    ("Epson", r"EPSON|Epson", "", ""),
+    ("Konica Minolta", r"PageScope|KONICA MINOLTA", "", ""),
+    ("Sharp", r"SHARP|Sharp", "", ""),
+]
+EWS_AGE_DAYS = 3 * 365
+
+
+def ews_info(host: str, timeout: float) -> dict:
+    """Vendor / model / firmware from the printer's embedded web server (80, then 443)."""
+    for port, tls in ((80, False), (443, True)):
+        _TLS.on = tls
+        try:
+            page = http_get(host, port, "/", timeout)
+            if not page or page[0] >= 500:
+                continue
+            body = page[1]
+            title = re.search(r"<title>([^<]{1,120})</title>", body, re.I)
+            for vendor, rx, fw_path, fw_rx in EWS:
+                if not re.search(rx, body):
+                    continue
+                out = {"vendor": vendor, "port": port, "title": title.group(1).strip() if title else "", "firmware": ""}
+                if fw_path:
+                    fp = http_get(host, port, fw_path, timeout)
+                    m = re.search(fw_rx, fp[1], re.S) if fp and fp[0] == 200 else None
+                    if m:
+                        out["firmware"] = m.group(1)
+                return out
+        finally:
+            _TLS.on = False
+    return {}
+
+
+def hp_datecode_age(code: str, today=None) -> int | None:
+    import datetime
+    try:
+        d = datetime.date(int(code[:4]), int(code[4:6]), int(code[6:8]))
+    except (ValueError, IndexError):
+        return None
+    return ((today or datetime.date.today()) - d).days
+
+
 def audit_pjl(t: core.Target, args):
+    res = _audit_pjl(t, args)
+    if not res or getattr(args, "no_ews", False) or not res[0][0]["model"]:
+        return res
+    row, F = res[0][0], res[1]
+    e = ews_info(t.host, args.timeout)
+    if e:
+        row["firmware"] = row["firmware"] or e["firmware"]
+        row["detail"] = ", ".join(x for x in (row["detail"], "web %s:%d (%s)" % (e["vendor"], e["port"], e["title"] or "-")) if x)
+        age = hp_datecode_age(e["firmware"]) if e["vendor"] == "HP" and e["firmware"] else None
+        if age is not None and age > EWS_AGE_DAYS:
+            F.append(core.Finding(t.host, t.port, "printer-old-firmware", "Printer firmware is %d years old" % (age // 365), "low",
+                                  "%s (%s) runs firmware datecode %s, %d days old. HP publishes security fixes for FutureSmart and "
+                                  "LaserJet firmware several times a year (e.g. CVE-2023-1707, CVE-2023-1329, CVE-2024-0794); a printer "
+                                  "this far behind misses all of them." % (t.host, row["model"], e["firmware"], age),
+                                  {"firmware": e["firmware"], "vendor": e["vendor"], "web_port": e["port"]},
+                                  "Install the current firmware from HP for this model; enable automatic firmware updates."))
+    return res
+
+
+def _audit_pjl(t: core.Target, args):
     host, port = t.host, t.port
     first = pjl_query(host, port, "INFO ID", args.timeout)
     if first is None:
@@ -203,12 +275,26 @@ def parse_ipp(data: bytes):
     return status, groups
 
 
+_TLS = threading.local()                     # IPPS: set per worker thread by audit_ipp
+
+
+def http_conn(host: str, port: int, timeout: float) -> http.client.HTTPConnection:
+    """Plain HTTP, or TLS without certificate checks when this thread audits IPPS."""
+    sock = socket.create_connection((host, port), timeout=CONNECT_TIMEOUT[0])
+    sock.settimeout(timeout)
+    if getattr(_TLS, "on", False):
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+        sock = ctx.wrap_socket(sock)
+    c = http.client.HTTPConnection(host, port, timeout=timeout)
+    c.sock = sock
+    return c
+
+
 def ipp_post(host: str, port: int, path: str, body: bytes, timeout: float):
     """-> (http status, Server header, parsed IPP or None); None when nothing answers."""
     try:
-        c = http.client.HTTPConnection(host, port, timeout=timeout)
-        c.sock = socket.create_connection((host, port), timeout=CONNECT_TIMEOUT[0])
-        c.sock.settimeout(timeout)
+        c = http_conn(host, port, timeout)
         c.request("POST", path, body, {"Content-Type": "application/ipp", "Connection": "close"})
         r = c.getresponse()
         data = r.read(1 << 20)
@@ -221,9 +307,7 @@ def ipp_post(host: str, port: int, path: str, body: bytes, timeout: float):
 
 def http_get(host: str, port: int, path: str, timeout: float):
     try:
-        c = http.client.HTTPConnection(host, port, timeout=timeout)
-        c.sock = socket.create_connection((host, port), timeout=CONNECT_TIMEOUT[0])
-        c.sock.settimeout(timeout)
+        c = http_conn(host, port, timeout)
         c.request("GET", path, headers={"Connection": "close"})
         r = c.getresponse()
         body = r.read(65536).decode("utf-8", "replace")
@@ -265,13 +349,34 @@ def ipp_jobs(host: str, port: int, path: str, uri: str, timeout: float) -> list[
 
 
 def audit_ipp(t: core.Target, args):
+    """IPP over plain HTTP first; IPPS (IPP over TLS) when the plain attempt finds nothing."""
+    for tls in (False, True):
+        _TLS.on = tls
+        try:
+            res = _audit_ipp(t, args)
+        except ssl.SSLError:
+            res = None
+        finally:
+            _TLS.on = False
+        if res:
+            if tls:
+                for r in res[0]:
+                    r["service"] = r["service"].replace("IPP", "IPPS", 1)
+                for f in res[1]:
+                    if f.check == "printer-ipp-open":            # TLS is there: only the missing authentication remains
+                        f.title = "IPPS without authentication"
+            return res
+    return None
+
+
+def _audit_ipp(t: core.Target, args):
     host, port = t.host, t.port
     hostname = "[%s]" % host if ":" in host else host
     found = None
     server = ""
     auth_required = []
     for path in IPP_PATHS:
-        uri = "ipp://%s:%d%s" % (hostname, port, path)
+        uri = "%s://%s:%d%s" % ("ipps" if getattr(_TLS, "on", False) else "ipp", hostname, port, path)
         r = ipp_post(host, port, path, ipp_request(0x000B, uri, requested("all")), args.timeout)
         if r is None:
             if path == IPP_PATHS[0]:
@@ -446,6 +551,7 @@ def parser():
     g.add_argument("--lpd-queues", type=lambda s: [q.strip() for q in s.split(",") if q.strip()],
                    help="LPD queue names to query (default: the first of lp, raw, PASSTHRU, AUTO, queue, text that answers)")
     g.add_argument("--no-filesystem", action="store_true", help="skip PJL INFO FILESYS / FSDIRLIST")
+    g.add_argument("--no-ews", action="store_true", help="do not read the printer's web interface (80 / 443) for vendor and firmware")
     g.add_argument("--connect-timeout", type=float, default=2.0, help="TCP connect timeout (default 2)")
     p.set_defaults(timeout=5.0, concurrency=32)
     return p

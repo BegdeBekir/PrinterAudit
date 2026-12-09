@@ -255,6 +255,10 @@ PRODUCTS = [
         Vuln("CVE-2023-32360", "medium", "Missing authentication on CUPS-Get-Document: other users' print jobs can be fetched",
              (("", "2.4.3"),), "default policy (no custom Limit for CUPS-Get-Document)"),
         Vuln("CVE-2023-34241", "low", "Use-after-free in cupsdAcceptClient: remote crash", (("2.0.0", "2.4.6"),)),
+        Vuln("CVE-2023-4504", "medium", "libcups PostScript parsing heap overflow (raster / IPP documents)", (("", "2.4.7"),)),
+        Vuln("CVE-2025-58060", "high", "Authentication bypass when AuthType is not Basic (e.g. Negotiate): admin operations without credentials",
+             (("", "2.4.13"),), "a non-Basic AuthType configured in cupsd.conf"),
+        Vuln("CVE-2025-58364", "medium", "Unsafe IPP attribute deserialization: remote crash of cupsd and clients", (("", "2.4.13"),)),
     )),
     Product("WU-FTPD", ("wu-ftpd",),discontinued="WU-FTPD is unmaintained since 2004 and has several remote root bugs"),
 ]

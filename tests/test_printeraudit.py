@@ -8,7 +8,7 @@ from printeraudit import cli
 
 
 def args(**kw):
-    a = argparse.Namespace(timeout=3.0, connect_timeout=2.0, protocol=None, no_filesystem=False, lpd_queues=None)
+    a = argparse.Namespace(timeout=3.0, connect_timeout=2.0, protocol=None, no_filesystem=False, lpd_queues=None, no_ews=True)
     a.__dict__.update(kw)
     return a
 
@@ -86,7 +86,7 @@ def test_ipp_cups():
 
 
 def test_ipp_hardened():
-    c = checks(run(fp.Printer(jobs=(), admin_open=False, server="CUPS/2.4.7 IPP/2.1", ipp_auth="requesting-user-name").ipp, "ipp"))
+    c = checks(run(fp.Printer(jobs=(), admin_open=False, server="CUPS/2.4.14 IPP/2.1", ipp_auth="requesting-user-name").ipp, "ipp"))
     assert not {"printer-job-disclosure", "printer-cups-admin", "printer-ipp-open"} & set(c)
     assert not any(k.startswith("printer-cve") for k in c)
 
@@ -131,3 +131,70 @@ def test_protocol_by_port():
     finally:
         cli.audit_ipp, cli.audit_lpd, cli.audit_pjl = orig
     assert seen == ["ipp", "lpd", "pjl", "pjl"]
+
+
+# -- final-pass additions: embedded web server, IPPS -----------------------------------
+import datetime
+import os
+import shutil
+import ssl
+import subprocess
+import tempfile
+
+import pytest
+
+
+def test_hp_datecode_age():
+    assert cli.hp_datecode_age("20200115", datetime.date(2026, 1, 15)) == 2192
+    assert cli.hp_datecode_age("garbage") is None
+
+
+def test_ews_old_hp_firmware(monkeypatch):
+    pages = {(80, "/"): (200, "<title>HP LaserJet M402dn</title><a href='/hp/device/'>"),
+             (80, "/hp/device/DeviceInformation/View"): (200, "<td>Firmware Datecode:</td><td>20190418</td>")}
+
+    def fake_get(host, port, path, timeout):
+        return pages.get((port, path))
+    monkeypatch.setattr(cli, "http_get", fake_get)
+    assert cli.ews_info("h", 1) == {"vendor": "HP", "port": 80, "title": "HP LaserJet M402dn", "firmware": "20190418"}
+    monkeypatch.setattr(cli, "_audit_pjl", lambda t, a: ([{"host": "h", "port": 9100, "service": "raw / PJL", "model": "HP LaserJet M402dn",
+                                                           "firmware": "", "detail": ""}], []))
+    res = cli.audit_pjl(core.Target("h", 9100), args(no_ews=False))
+    assert res[0][0]["firmware"] == "20190418" and "web HP:80" in res[0][0]["detail"]
+    assert checks(res)["printer-old-firmware"].severity == "low"
+
+
+def test_ews_unknown_page(monkeypatch):
+    monkeypatch.setattr(cli, "http_get", lambda *a: (200, "<title>Intranet</title>"))
+    assert cli.ews_info("h", 1) == {}
+
+
+@pytest.fixture(scope="module")
+def tls_ctx():
+    exe = shutil.which("openssl")
+    if not exe:
+        pytest.skip("openssl not available to make a throwaway test certificate")
+    d = tempfile.mkdtemp()
+    key, crt = os.path.join(d, "k.pem"), os.path.join(d, "c.pem")
+    if subprocess.run([exe, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", crt, "-days", "1", "-subj", "/CN=t"],
+                      capture_output=True).returncode:
+        pytest.skip("openssl could not make a certificate")
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(crt, key)
+    yield ctx
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def test_ipps_only(tls_ctx):
+    inner = fp.Printer(server="CUPS/2.4.14 IPP/2.1").ipp
+
+    def h(c):
+        try:
+            t = tls_ctx.wrap_socket(c, server_side=True)
+        except (OSError, ssl.SSLError):
+            return
+        inner(t)
+    res = run(h, "ipp")
+    assert res[0][0]["service"].startswith("IPPS (CUPS 2.4.14")
+    c = checks(res)
+    assert "printer-ipp-open" not in c or c["printer-ipp-open"].title == "IPPS without authentication"
