@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1122" height="474" viewBox="0 0 1122 474" role="img" aria-label="printeraudit — network lab (Samba AD + services)">
+<rect width="1122" height="474" rx="10" fill="#0d1117"/>
+<rect width="1122" height="30" rx="10" fill="#161b22"/><rect y="20" width="1122" height="10" fill="#161b22"/>
+<circle cx="18" cy="15" r="6" fill="#ff5f57"/><circle cx="38" cy="15" r="6" fill="#febc2e"/><circle cx="58" cy="15" r="6" fill="#28c840"/>
+<text x="561" y="19" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12">printeraudit — network lab (Samba AD + services)</text>
+<g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" xml:space="preserve" style="white-space:pre">
+<text x="20" y="62"><tspan fill="#3fb950" font-weight="bold">$ </tspan><tspan fill="#e6edf3">printeraudit --from scan.json</tspan></text>
+<text x="20" y="89"><tspan fill="#79c0ff" font-weight="bold">HOST        PORT  SERVICE         MODEL                    FIRMWARE  DETAIL</tspan></text>
+<text x="20" y="107"><tspan fill="#484f58">----------  ----  --------------  -----------------------  --------  ------------------------------------------------------------</tspan></text>
+<text x="20" y="125"><tspan fill="#c9d1d9">10.77.0.21  515   LPD                                                queue lp, 2 jobs listed</tspan></text>
+<text x="20" y="143"><tspan fill="#c9d1d9">10.77.0.21  631   IPP (CUPS 2.2)  HP LaserJet 400 M401dne  20160502  location 'Building A / Finance', 2 jobs listed</tspan></text>
+<text x="20" y="161"><tspan fill="#c9d1d9">10.77.0.21  9100  raw / PJL       HP LaserJet 400 M401dne            status 'Ready', PASSWORD=DISABLED CPLOCK=OFF DISKLOCK=OFF, …</tspan></text>
+<text x="20" y="197"><tspan fill="#79c0ff" font-weight="bold">SEVERITY  TARGET           FINDING</tspan></text>
+<text x="20" y="215"><tspan fill="#484f58">--------  ---------------  --------------------------------------------------------------------------------------------------------------</tspan></text>
+<text x="20" y="233"><tspan fill="#ff9f43" font-weight="bold">HIGH</tspan><tspan fill="#c9d1d9">      10.77.0.21:9100  Printer file system readable over PJL</tspan></text>
+<text x="20" y="251"><tspan fill="#f5d547" font-weight="bold">MEDIUM</tspan><tspan fill="#c9d1d9">    10.77.0.21:515   Print job names and owners readable</tspan></text>
+<text x="20" y="269"><tspan fill="#f5d547" font-weight="bold">MEDIUM</tspan><tspan fill="#c9d1d9">    10.77.0.21:631   Print job names and owners readable</tspan></text>
+<text x="20" y="287"><tspan fill="#f5d547" font-weight="bold">MEDIUM</tspan><tspan fill="#c9d1d9">    10.77.0.21:631   CUPS web administration reachable remotely</tspan></text>
+<text x="20" y="305"><tspan fill="#f5d547" font-weight="bold">MEDIUM</tspan><tspan fill="#c9d1d9">    10.77.0.21:631   CUPS 2.2: libcups PostScript parsing heap overflow (raster / IPP documents) (CVE-2023-4504)</tspan></text>
+<text x="20" y="323"><tspan fill="#f5d547" font-weight="bold">MEDIUM</tspan><tspan fill="#c9d1d9">    10.77.0.21:631   CUPS 2.2: Authentication bypass when AuthType is not Basic (e.g. Negotiate): admin operations without credent…</tspan></text>
+<text x="20" y="341"><tspan fill="#f5d547" font-weight="bold">MEDIUM</tspan><tspan fill="#c9d1d9">    10.77.0.21:631   CUPS 2.2: Unsafe IPP attribute deserialization: remote crash of cupsd and clients (CVE-2025-58364)</tspan></text>
+<text x="20" y="359"><tspan fill="#f5d547" font-weight="bold">MEDIUM</tspan><tspan fill="#c9d1d9">    10.77.0.21:9100  Unauthenticated raw / PJL printing port</tspan></text>
+<text x="20" y="377"><tspan fill="#5dade2" font-weight="bold">LOW</tspan><tspan fill="#c9d1d9">       10.77.0.21:515   LPD print service open</tspan></text>
+<text x="20" y="395"><tspan fill="#5dade2" font-weight="bold">LOW</tspan><tspan fill="#c9d1d9">       10.77.0.21:631   IPP without TLS or authentication</tspan></text>
+<text x="20" y="413"><tspan fill="#5dade2" font-weight="bold">LOW</tspan><tspan fill="#c9d1d9">       10.77.0.21:631   CUPS 2.2: Missing authentication on CUPS-Get-Document: other users' print jobs can be fetched (CVE-2023-32360)</tspan></text>
+<text x="20" y="431"><tspan fill="#5dade2" font-weight="bold">LOW</tspan><tspan fill="#c9d1d9">       10.77.0.21:631   CUPS 2.2: Use-after-free in cupsdAcceptClient: remote crash (CVE-2023-34241)</tspan></text>
+<text x="20" y="449"><tspan fill="#5dade2" font-weight="bold">LOW</tspan><tspan fill="#c9d1d9">       10.77.0.21:9100  PJL password / disk lock not set</tspan></text>
+</g>
+</svg>

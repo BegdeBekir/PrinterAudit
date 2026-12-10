@@ -4,6 +4,10 @@
 
 **Audit network printers, MFPs and print servers — HP / Xerox / Ricoh / Kyocera devices, CUPS, LPD — for the raw PJL port anyone can drive, printer file systems readable over PJL, print job names and owners anyone can list, remotely reachable CUPS administration and vulnerable CUPS releases. Nothing is printed or changed.**
 
+![PrinterAudit — a real run](docs/demo.svg)
+
+<sub>A real run, recorded for this README — where it ran is in the window title and under [Tested against](#tested-against).</sub>
+
 IPP is tried over plain HTTP first and over TLS (IPPS) when that finds nothing. For printers confirmed over PJL, the
 embedded web server (HP, Xerox, Ricoh, Canon, Kyocera, Brother, Lexmark, Epson, Konica Minolta, Sharp) adds the vendor and,
 where the page shows it, the firmware.
